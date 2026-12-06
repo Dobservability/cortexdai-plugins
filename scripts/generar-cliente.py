@@ -43,7 +43,7 @@ PUBLICOS = ("cortexdai-comercial", "cortexdai-inventario")
 MARCA_SKILL = "documentos-con-marca"
 #: Skills que solo existen en los plugins de clientes: dependen de la marca de la empresa (sus programas viven en
 #: documentos-con-marca). Salen de plantillas/ con el nombre de la empresa puesto.
-DE_LA_MARCA = ("presentacion-de-comite",)
+DE_LA_MARCA = ("presentacion-de-comite", "presentacion-de-primera-reunion")
 HEX = re.compile(r"[0-9A-Fa-f]{6}")
 NOMBRE = re.compile(r"[a-z0-9][a-z0-9-]{1,40}")
 LOGOS = {"logo_sobre_oscuro": "logo-sobre-oscuro.png", "logo_sobre_claro": "logo-sobre-claro.png"}
