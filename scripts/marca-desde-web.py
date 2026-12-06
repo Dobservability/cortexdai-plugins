@@ -182,12 +182,49 @@ def vista(sobre_oscuro, sobre_claro, marca: dict, ruta: str) -> None:
     lienzo.save(ruta)
 
 
+def de_respaldo(html: str, base: str) -> list[str]:
+    """Imágenes que suelen ser la marca cuando ninguna dice «logo»: el icono grande para móviles y la imagen con la
+    que la web se comparte. Van después de los candidatos de siempre: solo cuentan si aquellos no dieron nada mejor."""
+    urls = []
+    for patron in (r"""<link[^>]+rel=["'][^"']*apple-touch-icon[^"']*["'][^>]*href=["']([^"']+)""",
+                   r"""<meta[^>]+property=["']og:image["'][^>]*content=["']([^"']+)""",
+                   r"""<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:image["']"""):
+        for u in re.findall(patron, html, re.I):
+            u = urllib.parse.urljoin(base, u.replace("&amp;", "&"))
+            if re.search(r"\.(png|webp|jpe?g)(\?|$)", u, re.I):
+                urls.append(u)
+    return list(dict.fromkeys(urls))
+
+
+#: Los colores de un logotipo escrito, cuando no hay de dónde sacar los de la empresa: sobrios, y se leen sobre blanco.
+OSCURO_NEUTRO = (27, 42, 65)
+
+
+def logo_con_el_nombre(nombre: str) -> Image.Image:
+    """El nombre de la empresa como logotipo, en fondo transparente. Solo cuando la web no dejó leer el suyo."""
+    from PIL import ImageFont
+    texto = re.sub(r"\s+", " ", nombre or "").strip()[:40] or "Empresa"
+    try:
+        fuente = ImageFont.load_default(size=220)
+    except TypeError:      # Pillow anterior a 10.1: solo trae la letra chica
+        fuente = ImageFont.load_default()
+    caja = ImageDraw.Draw(Image.new("RGBA", (10, 10))).textbbox((0, 0), texto, font=fuente)
+    im = Image.new("RGBA", (caja[2] - caja[0] + 40, caja[3] - caja[1] + 40), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((20 - caja[0], 20 - caja[1]), texto, font=fuente, fill=OSCURO_NEUTRO + (255,))
+    return im
+
+
 def principal(web: str, carpeta: str, nombre: str, id_: str) -> dict:
     os.makedirs(os.path.join(carpeta, "web"), exist_ok=True)
-    html, _ = bajar(web)
-    html = html.decode("utf-8", "ignore")
+    # Si la web no responde (bloquea a un centro de datos, certificado raro), no hay página: se sigue sin ella y la
+    # marca sale con el nombre escrito, que es mejor que dejar al cliente sin plugin (Faber-Castell, 2026-12-05).
+    try:
+        html, _ = bajar(web)
+        html = html.decode("utf-8", "ignore")
+    except Exception:
+        html = ""
     mejores = []
-    for u in candidatos(html, web)[:12]:
+    for u in (candidatos(html, web) + de_respaldo(html, web))[:14]:
         try:
             datos, tipo = bajar(u)
             im = Image.open(io.BytesIO(datos))
@@ -201,7 +238,9 @@ def principal(web: str, carpeta: str, nombre: str, id_: str) -> dict:
             continue
         mejores.append((puntaje(im, u, marca_de_la_pagina(web)), u, im))
     if not mejores:
-        raise SystemExit("No encontré el logotipo en la página de inicio. Déjalo a mano en la carpeta y completa cliente.json.")
+        # Sin logotipo que leer: el nombre de la empresa escrito. Queda dicho en la ficha (`logo: None`), y quien
+        # revisa la vista lo ve: puede anotar otra web y regenerar.
+        mejores = [(0.0, None, logo_con_el_nombre(nombre))]
     mejores.sort(key=lambda x: x[0], reverse=True)
     _, url, logo = mejores[0]
     logo = logo.convert("RGBA")
@@ -218,7 +257,15 @@ def principal(web: str, carpeta: str, nombre: str, id_: str) -> dict:
         except Exception:
             icono = None
     marca = colores(logo, icono)
+    if url is None:
+        # Un logotipo escrito no tiene color de marca: un acento sobrio, distinto del oscuro, para que las barras y la
+        # cifra principal de los documentos se distingan.
+        marca.update({"acento": "3F6FB5", "acento_texto": "2F5590"})
     sobre_oscuro, sobre_claro = versiones(logo, marca["oscuro"])
+    if url is None:
+        # El nombre escrito va en oscuro: sobre fondo oscuro, las mismas letras en blanco.
+        sobre_oscuro = Image.new("RGBA", logo.size, (255, 255, 255, 0))
+        sobre_oscuro.putalpha(logo.getchannel("A"))
     sobre_oscuro.save(os.path.join(carpeta, "logo-sobre-oscuro.png"))
     sobre_claro.save(os.path.join(carpeta, "logo-sobre-claro.png"))
     ruta = os.path.join(carpeta, "cliente.json")
